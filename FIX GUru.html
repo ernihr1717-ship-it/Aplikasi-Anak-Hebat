@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aplikasi Guru: Real-Time Sync</title>
+    <!-- Memuat Tailwind CSS untuk styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Memuat Font Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <!-- Ikon dari Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f0f9ff;
+            padding-bottom: 20px; 
+        }
+        .loading-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background-color: rgba(255, 255, 255, 0.9); display: flex;
+            justify-content: center; align-items: center; z-index: 1000;
+            font-size: 1.5rem; font-weight: 600; color: #1d4ed8;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .spinner {
+            border: 4px solid rgba(0, 0, 0, 0.1); border-top: 4px solid #1d4ed8;
+            border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite;
+        }
+        .request-card {
+            transition: all 0.2s ease-in-out;
+            border-left: 5px solid #f59e0b;
+        }
+        .request-card:hover {
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            transform: translateY(-2px);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="loading-overlay hidden">
+        <div class="flex flex-col items-center">
+            <div class="spinner mb-4"></div>
+            Menghubungkan ke Database Guru...
+        </div>
+    </div>
+    
+    <!-- Main Container -->
+    <div class="max-w-md mx-auto p-4">
+        
+        <header class="bg-indigo-600 text-white rounded-xl shadow-lg p-5 mb-6">
+            <h1 class="text-3xl font-extrabold">Dashboard Guru/Orang Tua</h1>
+            <p class="text-sm mt-1 opacity-90">Mode: Sinkronisasi Real-Time (Publik)</p>
+            <p id="user-id-display" class="text-xs mt-1 opacity-70 break-all">ID Admin: loading...</p>
+        </header>
+        
+        <!-- Peringatan ID Siswa -->
+        <div id="student-id-input-card" class="bg-yellow-50 p-4 rounded-xl shadow-md mb-6 border-l-4 border-yellow-500">
+            <p class="font-bold text-yellow-800 mb-2">Pilih Siswa yang Diawasi</p>
+            <p class="text-sm text-gray-700 mb-3">Masukkan ID Siswa yang dicatat dari aplikasi siswa untuk melihat data dan permintaan persetujuan mereka. ID ini menjamin sinkronisasi data yang benar.</p>
+            <input id="target-student-id" type="text" placeholder="Masukkan ID Siswa target di sini" class="w-full p-2 border rounded-lg focus:ring-blue-500 focus:border-blue-500 mb-2">
+            <button id="btn-load-student" class="w-full py-2 bg-blue-500 text-white font-semibold rounded-lg shadow-md hover:bg-blue-600 transition-colors">
+                <i class="ph-fill ph-check-circle mr-1"></i> Muat Data Siswa
+            </button>
+            <p id="current-student-status" class="text-sm mt-2 font-bold text-gray-600 text-center"></p>
+        </div>
+
+
+        <!-- Tampilan Ringkasan Siswa yang Sedang Diawasi -->
+        <div id="student-summary-card" class="bg-white rounded-xl shadow-lg p-4 mb-6 hidden">
+             <h2 class="text-xl font-extrabold text-gray-800 mb-3">Ringkasan Siswa</h2>
+             <div class="flex justify-between items-center">
+                 <div>
+                     <p class="text-sm font-medium text-gray-600">Nama Siswa:</p>
+                     <p id="student-name-display" class="text-2xl font-bold text-indigo-700">...</p>
+                 </div>
+                 <div class="text-right">
+                     <p class="text-sm font-medium text-gray-600">Total Poin:</p>
+                     <p id="student-poin-display" class="text-4xl font-extrabold text-yellow-600">0</p>
+                 </div>
+             </div>
+        </div>
+        
+        <!-- Halaman Kelola Misi -->
+        <div id="misi-page" class="space-y-6 hidden">
+            
+            <h2 class="text-xl font-bold mb-4 text-orange-700">1. Permintaan Persetujuan Misi (Real-Time)</h2>
+            <div id="pending-requests-list" class="space-y-4">
+                <p id="requests-empty-state" class="text-center text-gray-500 bg-white p-4 rounded-xl shadow-md">
+                    Tidak ada permintaan persetujuan baru saat ini.
+                </p>
+                <!-- Permintaan Siswa akan dirender di sini -->
+            </div>
+            
+            <h2 class="text-xl font-bold mb-4 text-blue-700 pt-4 border-t">2. Kelola Misi Harian Siswa</h2>
+            
+            <!-- Tambah Misi Baru -->
+            <div class="bg-blue-100 p-4 rounded-xl shadow-md border-l-4 border-blue-600">
+                <h3 class="text-lg font-bold text-blue-800 mb-3">Tambah Misi Baru</h3>
+                <input id="input-misi-nama" type="text" placeholder="Nama Misi (misal: Sikat gigi)" class="w-full p-2 mb-2 border rounded-lg focus:ring-blue-500 focus:border-blue-500">
+                <input id="input-misi-keterangan" type="text" placeholder="Keterangan (misal: Pagi & Malam)" class="w-full p-2 mb-2 border rounded-lg focus:ring-blue-500 focus:border-blue-500">
+                <input id="input-misi-poin" type="number" min="1" placeholder="Poin (min 1)" class="w-full p-2 mb-3 border rounded-lg focus:ring-blue-500 focus:border-blue-500">
+                <button id="btn-tambah-misi" class="w-full py-2 bg-blue-600 text-white font-semibold rounded-lg shadow-md hover:bg-blue-700 transition-colors">
+                    <i class="ph-plus-circle ph-fill mr-1"></i> Tambahkan Misi Baru
+                </button>
+            </div>
+
+            <!-- List Misi Aktif -->
+            <div class="bg-white p-4 rounded-xl shadow-md">
+                <h3 class="text-lg font-bold text-gray-800 mb-3">Daftar Misi Aktif:</h3>
+                <div id="edit-misi-list" class="space-y-3">
+                    <p class="text-center text-gray-500">Misi akan dimuat setelah siswa dipilih.</p>
+                </div>
+                <p class="text-xs text-gray-500 mt-4">Ketuk misi di atas untuk mengeditnya.</p>
+            </div>
+            
+            
+            <h2 class="text-xl font-bold mb-4 text-green-700 pt-4 border-t">3. Kelola Hadiah Siswa</h2>
+            
+            <!-- Tambah Hadiah Baru -->
+            <div class="bg-green-100 p-4 rounded-xl shadow-md border-l-4 border-green-600">
+                <h3 class="text-lg font-bold text-green-800 mb-3">Tambah Hadiah Fisik Baru</h3>
+                <input id="input-reward-nama" type="text" placeholder="Nama Hadiah (misal: Nonton film malam)" class="w-full p-2 mb-2 border rounded-lg focus:ring-green-500 focus:border-green-500">
+                <input id="input-reward-poin" type="number" min="10" placeholder="Poin yang Dibutuhkan (min 10)" class="w-full p-2 mb-3 border rounded-lg focus:ring-green-500 focus:border-green-500">
+                <button id="btn-tambah-reward" class="w-full py-2 bg-green-600 text-white font-semibold rounded-lg shadow-md hover:bg-green-700 transition-colors">
+                    <i class="ph-plus-circle ph-fill mr-1"></i> Tambahkan Hadiah
+                </button>
+            </div>
+            
+            <!-- List Hadiah Aktif -->
+            <div class="bg-white p-4 rounded-xl shadow-md">
+                <h3 class="text-lg font-bold text-gray-800 mb-3">Daftar Hadiah Aktif:</h3>
+                <div id="edit-reward-list" class="space-y-3">
+                    <p class="text-center text-gray-500">Hadiah akan dimuat setelah siswa dipilih.</p>
+                </div>
+            </div>
+        </div>
+        
+    </div>
+
+    <!-- UTILITY MODAL (Untuk Konfirmasi) -->
+    <div id="confirmation-modal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+        <div class="bg-white p-6 rounded-xl shadow-2xl w-11/12 max-w-sm">
+            <h3 id="modal-title" class="text-xl font-bold mb-3 text-red-600">Konfirmasi</h3>
+            <p id="modal-message" class="text-gray-700 mb-4"></p>
+            <div class="flex justify-end space-x-3">
+                <button id="modal-cancel" class="py-2 px-4 bg-gray-300 text-gray-700 font-semibold rounded-lg hover:bg-gray-400 transition">Batal</button>
+                <button id="modal-confirm" class="py-2 px-4 bg-red-500 text-white font-semibold rounded-lg hover:bg-red-600 transition">Ya, Lanjut</button>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- FIREBASE AND APP LOGIC -->
+    <script type="module">
+        // Global variables provided by the canvas environment
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        if (!firebaseConfig) {
+            console.error("Firebase config is missing. Cannot initialize Firestore.");
+        }
+
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { 
+            getFirestore, doc, setDoc, onSnapshot, updateDoc, 
+            runTransaction, arrayUnion, arrayRemove, getDoc 
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        setLogLevel('Debug'); 
+
+        // --- GLOBAL STATE ---
+        let db;
+        let auth;
+        let adminId = null; // ID Admin/Guru yang sedang login
+        let targetStudentId = null; // ID Siswa yang sedang diawasi
+        let isAuthReady = false;
+
+        // Data real-time dari Firestore
+        let studentProfile = {      
+            poin: 0,
+            namaAnak: 'Siswa Belum Dimuat',
+            misiList: [],
+            physicalRewards: []
+        };
+        let currentMissionsMap = {}; // Map misi untuk akses cepat: { id: { ...misi } }
+
+        // --- FIREBASE PATHS ---
+        function getStudentDocRef(studentId) {
+            // Path: /artifacts/{appId}/users/{studentId}/app_data/profile
+            // Note: Versi siswa menggunakan 'student_profile', tapi di sini kita menggunakan 'profile' untuk menjaga konsistensi dengan beberapa versi lama
+            // KARENA VERSI SISWA TERAKHIR MENGGUNAKAN 'student_profile', MAKA KITA GUNAKAN ITU DI SINI
+            return doc(db, `artifacts/${appId}/users/${studentId}/app_data/student_profile`);
+        }
+        
+        // --- UTILITAS MODAL KONFIRMASI (Pengganti confirm) ---
+        const modalEl = document.getElementById('confirmation-modal');
+        const modalTitle = document.getElementById('modal-title');
+        const modalMessage = document.getElementById('modal-message');
+        const modalConfirmBtn = document.getElementById('modal-confirm');
+        const modalCancelBtn = document.getElementById('modal-cancel');
+        let resolveModalPromise = null;
+
+        function showConfirmationModal(message) {
+            modalTitle.textContent = "Konfirmasi Admin";
+            modalMessage.textContent = message;
+            modalEl.classList.remove('hidden');
+
+            return new Promise((resolve) => {
+                resolveModalPromise = resolve;
+            });
+        }
+        
+        // Event listeners untuk Modal
+        modalConfirmBtn.onclick = () => {
+            modalEl.classList.add('hidden');
+            if (resolveModalPromise) resolveModalPromise(true);
+            resolveModalPromise = null;
+        };
+
+        modalCancelBtn.onclick = () => {
+            modalEl.classList.add('hidden');
+            if (resolveModalPromise) resolveModalPromise(false);
+            resolveModalPromise = null;
+        };
+
+
+        // --- FIREBASE INITIALIZATION & AUTH ---
+        async function initializeAppAndAuth() {
+            const loadingOverlay = document.getElementById('loading-overlay');
+            loadingOverlay.classList.remove('hidden'); 
+            
+            if (!firebaseConfig) return;
+
+            const app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            auth = getAuth(app);
+            
+            await new Promise(resolve => {
+                const unsubscribe = onAuthStateChanged(auth, async (user) => {
+                    if (user) {
+                        adminId = user.uid;
+                    } else {
+                        try {
+                            if (initialAuthToken) {
+                                await signInWithCustomToken(auth, initialAuthToken);
+                            } else {
+                                await signInAnonymously(auth);
+                            }
+                            adminId = auth.currentUser.uid;
+                        } catch (error) {
+                            console.error("Error during authentication:", error);
+                            // Fallback ID jika otentikasi gagal
+                            adminId = `admin-guest-${crypto.randomUUID()}`; 
+                        }
+                    }
+                    isAuthReady = true;
+                    document.getElementById('user-id-display').textContent = `ID Admin: ${adminId}`;
+                    unsubscribe(); 
+                    resolve();
+                });
+            });
+            
+            loadingOverlay.classList.add('hidden'); 
+        }
+
+
+        // --- REAL-TIME LISTENER SISWA ---
+        let unsubscribeStudent = null;
+
+        function startStudentListener(studentId) {
+            if (unsubscribeStudent) {
+                unsubscribeStudent(); // Hentikan listener sebelumnya
+            }
+            if (!db || !isAuthReady || !studentId) return;
+            
+            const studentRef = getStudentDocRef(studentId);
+
+            unsubscribeStudent = onSnapshot(studentRef, (docSnap) => {
+                if (docSnap.exists()) {
+                    const data = docSnap.data();
+                    
+                    // Update state lokal
+                    studentProfile.poin = data.poin || 0;
+                    // Note: Nama anak disimpan di 'namaAnak'
+                    studentProfile.namaAnak = data.namaAnak || 'Siswa Tanpa Nama'; 
+                    // Note: Misi di aplikasi Siswa menggunakan format ARRAY (misiList), kita gunakan itu
+                    studentProfile.misiList = data.misiList || []; 
+                    studentProfile.physicalRewards = data.rewardList || []; // Reward siswa menggunakan 'rewardList'
+                    
+                    // Buat map misi untuk akses cepat: { misiId: { ...misi } }
+                    currentMissionsMap = {};
+                    studentProfile.misiList.forEach(m => {
+                        currentMissionsMap[m.id] = m;
+                    });
+                    
+                    // Update UI
+                    updateSummaryDisplay();
+                    renderPendingRequests();
+                    renderEditMisiList();
+                    renderEditRewardList();
+                    
+                } else {
+                    // Dokumen tidak ada (siswa belum pernah login), inisialisasi default jika perlu
+                    alert("Peringatan: Dokumen Siswa tidak ditemukan. Mungkin ID salah atau siswa belum pernah login. Data yang ditampilkan adalah kosong.");
+                    resetStudentProfile();
+                }
+            }, (error) => {
+                console.error("Error listening to student state:", error);
+                alert("Kesalahan: Gagal memuat data siswa secara real-time.");
+            });
+        }
+        
+        function resetStudentProfile() {
+            studentProfile = { poin: 0, namaAnak: 'Siswa Tidak Ditemukan', misiList: [], physicalRewards: [] };
+            currentMissionsMap = {};
+            updateSummaryDisplay();
+            renderPendingRequests();
+            renderEditMisiList();
+            renderEditRewardList();
+        }
+
+
+        // --- RENDER UTILITIES ---
+
+        function updateSummaryDisplay() {
+            if (targetStudentId && studentProfile.namaAnak !== 'Siswa Tidak Ditemukan') {
+                document.getElementById('student-summary-card').classList.remove('hidden');
+                document.getElementById('misi-page').classList.remove('hidden');
+                document.getElementById('current-student-status').textContent = `Sinkron dengan: ${studentProfile.namaAnak} (ID: ${targetStudentId})`;
+                document.getElementById('current-student-status').classList.remove('text-red-600');
+                document.getElementById('current-student-status').classList.add('text-green-600');
+
+                document.getElementById('student-name-display').textContent = studentProfile.namaAnak;
+                document.getElementById('student-poin-display').textContent = studentProfile.poin;
+            } else {
+                 document.getElementById('student-summary-card').classList.add('hidden');
+                 document.getElementById('misi-page').classList.add('hidden');
+                 document.getElementById('current-student-status').textContent = "Peringatan: Belum ada Siswa yang dimuat.";
+                 document.getElementById('current-student-status').classList.remove('text-green-600');
+                 document.getElementById('current-student-status').classList.add('text-red-600');
+            }
+        }
+        
+        /** Merender daftar misi yang menunggu persetujuan (misi.selesai === true) */
+        function renderPendingRequests() {
+            const listEl = document.getElementById('pending-requests-list');
+            listEl.innerHTML = '';
+            
+            // Filter misi yang statusnya selesai: true
+            const pendingMissions = studentProfile.misiList.filter(m => m.selesai === true);
+            
+            if (pendingMissions.length === 0) {
+                document.getElementById('requests-empty-state').classList.remove('hidden');
+                return;
+            }
+            document.getElementById('requests-empty-state').classList.add('hidden');
+
+            pendingMissions.forEach(misi => {
+                const card = document.createElement('div');
+                card.className = 'request-card bg-white rounded-xl p-4 shadow-lg flex flex-col sm:flex-row justify-between items-start sm:items-center';
+                card.innerHTML = `
+                    <div class="flex-grow mb-3 sm:mb-0">
+                        <p class="text-lg font-extrabold text-gray-800">${misi.nama}</p>
+                        <p class="text-sm text-gray-600 mt-1">Siswa telah menyelesaikannya.</p>
+                        <p class="text-sm text-orange-600 font-bold mt-1">Reward: ${misi.poin} Poin</p>
+                    </div>
+                    <div class="flex flex-col space-y-2 sm:space-y-0 sm:flex-row sm:space-x-2 w-full sm:w-auto">
+                        <button data-id="${misi.id}" class="btn-approve py-2 px-4 bg-green-500 text-white font-bold rounded-lg shadow-md hover:bg-green-600 transition-colors">
+                            <i class="ph-check ph-fill mr-1"></i> Setujui
+                        </button>
+                        <button data-id="${misi.id}" class="btn-reject py-2 px-4 bg-red-500 text-white font-bold rounded-lg shadow-md hover:bg-red-600 transition-colors">
+                            <i class="ph-x ph-fill mr-1"></i> Tolak & Reset
+                        </button>
+                    </div>
+                `;
+                listEl.appendChild(card);
+            });
+            
+            document.querySelectorAll('.btn-approve').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const misiId = parseInt(e.currentTarget.getAttribute('data-id'));
+                    handleMisiDecision(misiId, true);
+                });
+            });
+            
+            document.querySelectorAll('.btn-reject').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const misiId = parseInt(e.currentTarget.getAttribute('data-id'));
+                    handleMisiDecision(misiId, false);
+                });
+            });
+        }
+        
+        /** Merender daftar misi untuk diedit (menggunakan array dari studentProfile.misiList) */
+        function renderEditMisiList() {
+            const listEl = document.getElementById('edit-misi-list');
+            listEl.innerHTML = '';
+
+            if (studentProfile.misiList.length === 0) {
+                listEl.innerHTML = '<p class="text-center text-gray-500">Tidak ada misi yang aktif.</p>';
+                return;
+            }
+
+            studentProfile.misiList.forEach(misi => {
+                const isPending = misi.selesai === true;
+                const div = document.createElement('div');
+                div.className = 'bg-white p-3 rounded-lg border flex justify-between items-center shadow-sm hover:bg-gray-50 transition';
+                div.innerHTML = `
+                    <div class="flex-grow">
+                        <span class="font-semibold text-gray-800">${misi.nama}</span>
+                        <span class="text-sm text-blue-600 font-bold ml-2">(${misi.poin} <i class="ph-fill ph-star text-xs"></i>)</span>
+                        <p class="text-xs text-gray-500">${misi.keterangan || 'Tidak ada keterangan'}</p>
+                        ${isPending ? '<span class="text-xs text-orange-500 font-bold">MENUNGGU PERSETUJUAN</span>' : ''}
+                    </div>
+                    <button class="btn-delete-misi text-red-500 hover:text-red-700 p-1" data-id="${misi.id}">
+                        <i class="ph-fill ph-trash text-xl"></i>
+                    </button>
+                `;
+                listEl.appendChild(div);
+            });
+
+            document.querySelectorAll('.btn-delete-misi').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const misiId = parseInt(e.currentTarget.getAttribute('data-id'));
+                    deleteMisi(misiId);
+                });
+            });
+        }
+        
+        /** Merender daftar hadiah untuk diedit (menggunakan array dari studentProfile.physicalRewards) */
+        function renderEditRewardList() {
+            const listEl = document.getElementById('edit-reward-list');
+            listEl.innerHTML = '';
+
+            if (studentProfile.physicalRewards.length === 0) {
+                listEl.innerHTML = '<p class="text-center text-gray-500">Tidak ada hadiah fisik yang diatur.</p>';
+                return;
+            }
+
+            studentProfile.physicalRewards.forEach(reward => {
+                const div = document.createElement('div');
+                div.className = 'bg-white p-3 rounded-lg border flex justify-between items-center shadow-sm hover:bg-gray-50 transition';
+                div.innerHTML = `
+                    <div class="flex-grow">
+                        <span class="font-semibold text-gray-800">${reward.nama}</span>
+                        <span class="text-sm text-yellow-600 font-bold ml-2">(${reward.cost} <i class="ph-fill ph-star text-xs"></i>)</span>
+                        ${reward.used ? '<span class="text-xs text-red-500 font-bold ml-2">SUDAH DITUKAR</span>' : ''}
+                    </div>
+                    <button class="btn-delete-reward text-red-500 hover:text-red-700 p-1" data-id="${reward.id}">
+                        <i class="ph-fill ph-trash text-xl"></i>
+                    </button>
+                `;
+                listEl.appendChild(div);
+            });
+
+            document.querySelectorAll('.btn-delete-reward').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const rewardId = e.currentTarget.getAttribute('data-id');
+                    deleteReward(rewardId);
+                });
+            });
+        }
+
+
+        // --- CORE LOGIC (WRITE OPERATIONS) ---
+        
+        /** Handler untuk memuat data siswa berdasarkan ID */
+        async function loadStudentData() {
+            const id = document.getElementById('target-student-id').value.trim();
+            if (id.length < 5) {
+                alert("ID Siswa tidak valid.");
+                return;
+            }
+            
+            const docSnap = await getDoc(getStudentDocRef(id));
+            if (!docSnap.exists()) {
+                alert(`Peringatan: Dokumen untuk Siswa dengan ID "${id}" tidak ditemukan. Pastikan ID Siswa benar.`);
+                document.getElementById('current-student-status').textContent = `Kesalahan: Siswa ID ${id} tidak ditemukan.`;
+                document.getElementById('current-student-status').classList.remove('text-green-600');
+                document.getElementById('current-student-status').classList.add('text-red-600');
+                targetStudentId = null;
+                resetStudentProfile();
+                return;
+            }
+            
+            targetStudentId = id;
+            startStudentListener(targetStudentId);
+            document.getElementById('current-student-status').textContent = `Memuat data Siswa ID: ${id}...`;
+        }
+
+        /** Guru menyetujui atau menolak misi */
+        async function handleMisiDecision(misiId, isApproved) {
+            if (!targetStudentId) {
+                alert("Harap muat data siswa terlebih dahulu.");
+                return;
+            }
+            
+            const misi = currentMissionsMap[misiId];
+            if (!misi) return;
+
+            const studentRef = getStudentDocRef(targetStudentId);
+
+            try {
+                await runTransaction(db, async (transaction) => {
+                    const docSnap = await transaction.get(studentRef);
+                    if (!docSnap.exists()) throw "Dokumen Siswa tidak ada!";
+
+                    const data = docSnap.data();
+                    let currentPoin = data.poin || 0;
+                    
+                    const updatedMisiList = (data.misiList || []).map(m => {
+                        if (m.id === misiId && m.selesai === true) {
+                            if (isApproved) {
+                                currentPoin += m.poin; // Tambah poin hanya jika disetujui
+                                return { ...m, selesai: false }; // Reset status misi
+                            } else {
+                                // Jika ditolak, status selesai direset tanpa menambah poin
+                                return { ...m, selesai: false };
+                            }
+                        }
+                        return m;
+                    });
+                    
+                    // Simpan kembali list misi yang sudah diupdate
+                    transaction.update(studentRef, {
+                        poin: currentPoin,
+                        misiList: updatedMisiList 
+                    });
+                });
+
+                const action = isApproved ? 'disetujui' : 'ditolak dan direset';
+                alert(`Laporan misi "${misi.nama}" berhasil ${action}. Poin siswa diperbarui.`);
+
+            } catch (error) {
+                console.error("Gagal memproses keputusan misi:", error);
+                alert(`Gagal memproses keputusan: ${error.message}`);
+            }
+        }
+        
+        /** CRUD Misi: Tambah Misi Baru */
+        async function addMisi() {
+            if (!targetStudentId) {
+                alert("Harap muat data siswa terlebih dahulu.");
+                return;
+            }
+            
+            const nama = inputMisiNamaEl.value.trim();
+            const keterangan = inputMisiKeteranganEl.value.trim();
+            const poin = parseInt(inputMisiPoinEl.value, 10);
+
+            if (!nama || !keterangan || poin < 1 || isNaN(poin)) {
+                alert('Semua kolom harus diisi dan Poin minimal harus 1.');
+                return;
+            }
+
+            const newId = Date.now();
+            const newMisi = {
+                id: newId,
+                nama: nama,
+                poin: poin,
+                selesai: false,
+                // Keterangan ditambahkan ke objek misi agar sesuai dengan struktur data
+                keterangan: keterangan 
+            };
+            
+            const studentRef = getStudentDocRef(targetStudentId);
+            
+            try {
+                 await runTransaction(db, async (transaction) => {
+                    const docSnap = await transaction.get(studentRef);
+                    if (!docSnap.exists()) throw "Dokumen Siswa tidak ada!";
+
+                    const data = docSnap.data();
+                    const currentMisiList = [ ...data.misiList || [] ]; // Ambil array misi
+                    
+                    // Tambahkan misi baru ke array
+                    currentMisiList.unshift(newMisi); // Tambahkan di awal
+
+                    transaction.update(studentRef, {
+                        misiList: currentMisiList
+                    });
+                });
+
+                alert(`Misi baru ("${nama}") berhasil ditambahkan untuk ${studentProfile.namaAnak}.`);
+                // Reset formulir
+                inputMisiNamaEl.value = '';
+                inputMisiKeteranganEl.value = '';
+                inputMisiPoinEl.value = '';
+            } catch (e) {
+                console.error("Gagal menambah misi:", e);
+                alert('Gagal menambahkan misi. Pastikan ID Siswa benar.');
+            }
+        }
+        
+        /** CRUD Misi: Hapus Misi */
+        async function deleteMisi(misiId) {
+            if (!targetStudentId) return;
+
+            const misiToDelete = currentMissionsMap[misiId];
+            if (!misiToDelete) return;
+
+            const confirmed = await showConfirmationModal(`Yakin ingin menghapus misi "${misiToDelete.nama}" untuk ${studentProfile.namaAnak}?`);
+            if (!confirmed) return;
+
+            const studentRef = getStudentDocRef(targetStudentId);
+            
+            try {
+                await runTransaction(db, async (transaction) => {
+                    const docSnap = await transaction.get(studentRef);
+                    if (!docSnap.exists()) throw "Dokumen Siswa tidak ada!";
+
+                    const data = docSnap.data();
+                    const currentMisiList = [ ...data.misiList || [] ];
+                    
+                    const updatedMisiList = currentMisiList.filter(m => m.id !== misiId);
+                    
+                    transaction.update(studentRef, {
+                        misiList: updatedMisiList
+                    });
+                });
+                
+                alert(`Misi "${misiToDelete.nama}" berhasil dihapus.`);
+            } catch (e) {
+                console.error("Gagal menghapus misi:", e);
+                alert('Gagal menghapus misi. Pastikan ID Siswa benar.');
+            }
+        }
+
+        /** CRUD Hadiah: Tambah Hadiah Baru */
+        async function addReward() {
+            if (!targetStudentId) {
+                alert("Harap muat data siswa terlebih dahulu.");
+                return;
+            }
+            
+            const nama = inputRewardNamaEl.value.trim();
+            const cost = parseInt(inputRewardPoinEl.value, 10);
+
+            if (!nama || cost < 10 || isNaN(cost)) {
+                alert('Nama hadiah harus diisi dan Poin minimal 10.');
+                return;
+            }
+
+            const newId = 'r' + Date.now();
+            // Struktur hadiah di aplikasi siswa: { id, name, cost, used: false }
+            const newReward = { id: newId, nama: nama, harga: cost }; 
+            const studentRef = getStudentDocRef(targetStudentId);
+            
+            try {
+                // Update array di level root: 'rewardList'
+                // Karena Firestore tidak memiliki arrayUnion untuk array dalam dokumen
+                await runTransaction(db, async (transaction) => {
+                    const docSnap = await transaction.get(studentRef);
+                    if (!docSnap.exists()) throw "Dokumen Siswa tidak ada!";
+                    
+                    const data = docSnap.data();
+                    const currentRewardList = [ ...data.rewardList || [] ];
+                    currentRewardList.unshift(newReward); // Tambahkan di awal
+                    
+                    transaction.update(studentRef, {
+                        rewardList: currentRewardList
+                    });
+                });
+
+                alert(`Hadiah baru ("${nama}") berhasil ditambahkan untuk ${studentProfile.namaAnak}.`);
+                // Reset formulir
+                inputRewardNamaEl.value = '';
+                inputRewardPoinEl.value = '';
+            } catch (e) {
+                console.error("Gagal menambah hadiah:", e);
+                alert('Gagal menambahkan hadiah. Pastikan ID Siswa benar.');
+            }
+        }
+
+        /** CRUD Hadiah: Hapus Hadiah */
+        async function deleteReward(rewardId) {
+            if (!targetStudentId) return;
+            
+            const rewardToDelete = studentProfile.physicalRewards.find(r => r.id === rewardId);
+            if (!rewardToDelete) return;
+
+            const confirmed = await showConfirmationModal(`Yakin ingin menghapus hadiah "${rewardToDelete.nama}" untuk ${studentProfile.namaAnak}?`);
+            if (!confirmed) return;
+
+            const studentRef = getStudentDocRef(targetStudentId);
+            
+            try {
+                await runTransaction(db, async (transaction) => {
+                    const docSnap = await transaction.get(studentRef);
+                    if (!docSnap.exists()) throw "Dokumen Siswa tidak ada!";
+
+                    const data = docSnap.data();
+                    const currentRewardList = [ ...data.rewardList || [] ];
+                    const currentInventory = { ...data.inventory || {} };
+                    
+                    const updatedRewardList = currentRewardList.filter(r => r.id !== rewardId);
+                    
+                    delete currentInventory[rewardId]; // Hapus dari inventory juga
+
+                    transaction.update(studentRef, {
+                        rewardList: updatedRewardList,
+                        inventory: currentInventory
+                    });
+                });
+                
+                alert(`Hadiah "${rewardToDelete.nama}" berhasil dihapus.`);
+            } catch (e) {
+                console.error("Gagal menghapus hadiah:", e);
+                alert('Gagal menghapus hadiah. Pastikan ID Siswa benar.');
+            }
+        }
+
+
+        // --- EVENT LISTENERS & INITIALIZATION ---
+        
+        document.addEventListener('DOMContentLoaded', () => {
+            initializeAppAndAuth();
+            
+            const btnLoadStudentEl = document.getElementById('btn-load-student');
+            const inputTargetStudentIdEl = document.getElementById('target-student-id');
+            const btnTambahMisiEl = document.getElementById('btn-tambah-misi');
+            const btnTambahRewardEl = document.getElementById('btn-tambah-reward');
+
+            // Event Listener Muat Data Siswa
+            btnLoadStudentEl.addEventListener('click', loadStudentData);
+            
+            // Event Listener Tambah Misi
+            btnTambahMisiEl.addEventListener('click', addMisi);
+            
+            // Event Listener Tambah Hadiah
+            btnTambahRewardEl.addEventListener('click', addReward);
+
+            // Tambahkan event listener untuk input ID Siswa (agar bisa enter)
+            inputTargetStudentIdEl.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') {
+                    loadStudentData();
+                }
+            });
+        });
+
+    </script>
+</body>
+</html>
